@@ -1,0 +1,10 @@
+[
+  {"name": "customer_id", "type": "STRING", "mode": "REQUIRED", "description": "Customer UUID"},
+  {"name": "kyc_status", "type": "STRING", "mode": "REQUIRED", "description": "VERIFIED, PENDING, ENHANCED_DUE_DILIGENCE"},
+  {"name": "customer_segment", "type": "STRING", "mode": "REQUIRED", "description": "RETAIL, SME, CORPORATE, PRIVATE_BANKING"},
+  {"name": "country_of_residence", "type": "STRING", "mode": "REQUIRED", "description": "Primary residence country"},
+  {"name": "risk_tier", "type": "STRING", "mode": "REQUIRED", "description": "LOW, MEDIUM, HIGH, PEP (Politically Exposed)"},
+  {"name": "pep_flag", "type": "BOOLEAN", "mode": "REQUIRED", "description": "Politically Exposed Person flag"},
+  {"name": "onboarding_timestamp", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "Date of customer KYC approval"}
+]
+

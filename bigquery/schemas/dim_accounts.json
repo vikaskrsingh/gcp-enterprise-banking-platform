@@ -1,0 +1,11 @@
+[
+  {"name": "account_id", "type": "STRING", "mode": "REQUIRED", "description": "Unique Account ID"},
+  {"name": "customer_id", "type": "STRING", "mode": "REQUIRED", "description": "Owner Customer ID"},
+  {"name": "account_type", "type": "STRING", "mode": "REQUIRED", "description": "CHECKING, SAVINGS, CREDIT_LINE, WEALTH"},
+  {"name": "account_status", "type": "STRING", "mode": "REQUIRED", "description": "ACTIVE, FROZEN, CLOSED, DORMANT"},
+  {"name": "current_balance", "type": "NUMERIC", "mode": "REQUIRED", "description": "Current Ledger Balance"},
+  {"name": "currency", "type": "STRING", "mode": "REQUIRED", "description": "Account Currency"},
+  {"name": "opened_date", "type": "DATE", "mode": "REQUIRED", "description": "Account opening date"},
+  {"name": "branch_code", "type": "STRING", "mode": "NULLABLE", "description": "Originating branch code"}
+]
+

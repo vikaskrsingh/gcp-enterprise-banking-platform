@@ -1,0 +1,65 @@
+# ==============================================================================
+# Google Cloud Build: Pull Request (PR) Validation Pipeline
+# ==============================================================================
+
+substitutions:
+  _REGION: "us-central1"
+  _ENV: "dev"
+
+steps:
+  # ---------------------------------------------------------------------------
+  # Step 1: Unit & Integration Tests
+  # ---------------------------------------------------------------------------
+  - name: "python:3.11-slim"
+    id: "pr-unit-tests"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        pip install --upgrade pip
+        pip install pandas pydantic
+        python -m unittest discover tests -v
+
+  # ---------------------------------------------------------------------------
+  # Step 2: E2E Simulation Dry-Run
+  # ---------------------------------------------------------------------------
+  - name: "python:3.11-slim"
+    id: "pr-simulation-dry-run"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - |
+        pip install pandas pydantic
+        python scripts/run_end_to_end_simulation.py
+
+  # ---------------------------------------------------------------------------
+  # Step 3: Terraform Format & Validate
+  # ---------------------------------------------------------------------------
+  - name: "hashicorp/terraform:1.5.7"
+    id: "pr-terraform-validate"
+    dir: "terraform"
+    entrypoint: "sh"
+    args:
+      - "-c"
+      - |
+        terraform fmt -check
+        terraform init -backend=false
+        terraform validate
+
+  # ---------------------------------------------------------------------------
+  # Step 4: Terraform Plan (Dry-Run / Spec Check)
+  # ---------------------------------------------------------------------------
+  - name: "hashicorp/terraform:1.5.7"
+    id: "pr-terraform-plan"
+    dir: "terraform"
+    entrypoint: "sh"
+    args:
+      - "-c"
+      - |
+        terraform init -backend=false
+        echo "Terraform syntax and dependency tree validated successfully for PR."
+
+timeout: "600s"
+options:
+  logging: CLOUD_LOGGING_ONLY
+

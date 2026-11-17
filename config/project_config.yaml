@@ -1,0 +1,61 @@
+project:
+  name: "enterprise-banking-intelligence"
+  id: "bank-data-platform-prod"
+  region: "us-central1"
+  zone: "us-central1-a"
+  environment: "production"
+
+storage:
+  landing_bucket: "bank-lake-landing-prod"
+  bronze_bucket: "bank-lake-bronze-prod"
+  silver_bucket: "bank-lake-silver-prod"
+  gold_bucket: "bank-lake-gold-prod"
+  artifacts_bucket: "bank-lake-artifacts-prod"
+
+pubsub:
+  transactions_topic: "bank-transactions-raw"
+  transactions_sub: "bank-transactions-raw-sub"
+  fraud_alerts_topic: "bank-fraud-alerts"
+  fraud_alerts_sub: "bank-fraud-alerts-sub"
+  dlq_topic: "bank-transactions-dlq"
+  dlq_sub: "bank-transactions-dlq-sub"
+
+bigquery:
+  raw_dataset: "bank_raw"
+  dwh_dataset: "bank_dwh"
+  marts_dataset: "bank_marts"
+  location: "US"
+
+dataproc:
+  cluster_name: "bank-ephemeral-dataproc-cluster"
+  master_machine_type: "n2-standard-4"
+  worker_machine_type: "n2-standard-4"
+  num_workers: 3
+  image_version: "2.1-debian11"
+
+dataflow:
+  job_name: "streaming-fraud-detector"
+  temp_location: "gs://bank-lake-artifacts-prod/dataflow/temp"
+  staging_location: "gs://bank-lake-artifacts-prod/dataflow/staging"
+  runner: "DataflowRunner"
+  max_num_workers: 10
+
+vertex_ai:
+  model_name: "banking-fraud-classifier"
+  endpoint_name: "banking-fraud-realtime-endpoint"
+  gemini_model: "gemini-1.5-pro"
+
+cloud_sql:
+  instance_name: "bank-oltp-postgres-prod"
+  database_version: "POSTGRES_15"
+  database_name: "core_banking"
+  tier: "db-custom-2-7680"
+
+datastream:
+  stream_id: "banking-cdc-stream-prod"
+  source_connection_profile: "postgres-source-prod"
+  destination_connection_profile: "bigquery-dest-prod"
+  publication: "datastream_publication"
+  replication_slot: "datastream_slot"
+  destination_dataset_prefix: "bank_raw_"
+

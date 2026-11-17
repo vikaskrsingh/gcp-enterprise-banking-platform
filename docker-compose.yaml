@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. Operational PostgreSQL OLTP (Core Banking Store with CDC Logical Decoding)
+  # ----------------------------------------------------------------------------
+  postgres-oltp:
+    image: postgres:15-alpine
+    container_name: bank-oltp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: core_banking
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: LocalDevPassword2026!
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "max_wal_senders=10"
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./scripts/setup_postgres_datastream.sql:/docker-entrypoint-initdb.d/01_setup_cdc.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d core_banking"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 2. Google Cloud Pub/Sub Local Emulator (Streaming Message Bus)
+  # ----------------------------------------------------------------------------
+  pubsub-emulator:
+    image: gcr.io/google.com/cloudsdktool/cloud-sdk:emulators
+    container_name: bank-pubsub-emulator
+    restart: unless-stopped
+    command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085
+    ports:
+      - "8085:8085"
+    environment:
+      - PUBSUB_EMULATOR_HOST=0.0.0.0:8085
+
+  # ----------------------------------------------------------------------------
+  # 3. Data Engineering Platform Runner & Test Container
+  # ----------------------------------------------------------------------------
+  data-platform-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bank-platform-runner
+    depends_on:
+      postgres-oltp:
+        condition: service_healthy
+      pubsub-emulator:
+        condition: service_started
+    environment:
+      - PUBSUB_EMULATOR_HOST=pubsub-emulator:8085
+      - POSTGRES_HOST=postgres-oltp
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=core_banking
+      - POSTGRES_USER=datastream_cdc_user
+      - POSTGRES_PASSWORD=SecureDatastreamPassword2026!
+      - ENVIRONMENT=dev
+    volumes:
+      - ./:/workspace
+    working_dir: /workspace
+    command: ["python", "scripts/run_end_to_end_simulation.py"]
+
+volumes:
+  pgdata:

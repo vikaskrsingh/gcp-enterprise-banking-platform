@@ -1,0 +1,15 @@
+[
+  {"name": "alert_id", "type": "STRING", "mode": "REQUIRED", "description": "Unique alert identifier"},
+  {"name": "transaction_id", "type": "STRING", "mode": "REQUIRED", "description": "Flagged transaction UUID"},
+  {"name": "account_id", "type": "STRING", "mode": "REQUIRED", "description": "Target account ID"},
+  {"name": "customer_id", "type": "STRING", "mode": "REQUIRED", "description": "Target customer ID"},
+  {"name": "alert_type", "type": "STRING", "mode": "REQUIRED", "description": "REAL_TIME_STREAM_ANOMALY, AML_STRUCTURING, GEO_IMPOSSIBLE"},
+  {"name": "risk_score", "type": "FLOAT", "mode": "REQUIRED", "description": "Fraud probability score between 0.0 and 1.0"},
+  {"name": "velocity_count_5m", "type": "INTEGER", "mode": "NULLABLE", "description": "Count of transactions in 5m sliding window"},
+  {"name": "velocity_amount_5m", "type": "NUMERIC", "mode": "NULLABLE", "description": "Sum of transactions in 5m window"},
+  {"name": "reason_codes", "type": "STRING", "mode": "REPEATED", "description": "Array of trigger reasons"},
+  {"name": "status", "type": "STRING", "mode": "REQUIRED", "description": "OPEN, UNDER_REVIEW, CONFIRMED_FRAUD, FALSE_POSITIVE"},
+  {"name": "sar_generated", "type": "BOOLEAN", "mode": "NULLABLE", "description": "Whether regulatory SAR draft was created"},
+  {"name": "alert_timestamp", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "Alert generation timestamp"}
+]
+

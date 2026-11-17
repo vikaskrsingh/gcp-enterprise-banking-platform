@@ -1,0 +1,19 @@
+[
+  {"name": "transaction_id", "type": "STRING", "mode": "REQUIRED", "description": "Unique transaction UUID"},
+  {"name": "account_id", "type": "STRING", "mode": "REQUIRED", "description": "Bank account identifier"},
+  {"name": "customer_id", "type": "STRING", "mode": "REQUIRED", "description": "Customer identifier"},
+  {"name": "amount", "type": "NUMERIC", "mode": "REQUIRED", "description": "Transaction currency amount"},
+  {"name": "currency", "type": "STRING", "mode": "REQUIRED", "description": "ISO 4217 Currency Code"},
+  {"name": "transaction_type", "type": "STRING", "mode": "REQUIRED", "description": "DEBIT, CREDIT, TRANSFER, ATM, POS"},
+  {"name": "channel", "type": "STRING", "mode": "REQUIRED", "description": "ONLINE, MOBILE, ATM, BRANCH, POS"},
+  {"name": "merchant_id", "type": "STRING", "mode": "NULLABLE", "description": "Merchant or Beneficiary ID"},
+  {"name": "merchant_category_code", "type": "STRING", "mode": "NULLABLE", "description": "MCC code"},
+  {"name": "terminal_id", "type": "STRING", "mode": "NULLABLE", "description": "Terminal or ATM ID"},
+  {"name": "location_city", "type": "STRING", "mode": "NULLABLE", "description": "City of origin"},
+  {"name": "location_country", "type": "STRING", "mode": "NULLABLE", "description": "ISO country code"},
+  {"name": "ip_address", "type": "STRING", "mode": "NULLABLE", "description": "Hashed IP address"},
+  {"name": "device_fingerprint", "type": "STRING", "mode": "NULLABLE", "description": "Device hash identifier"},
+  {"name": "event_timestamp", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "Time when event occurred"},
+  {"name": "ingestion_timestamp", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "Time ingested into BigQuery"}
+]
+

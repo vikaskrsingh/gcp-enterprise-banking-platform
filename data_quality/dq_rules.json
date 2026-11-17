@@ -1,0 +1,43 @@
+[
+  {
+    "rule_id": "DQ-01",
+    "rule_name": "PK_COMPLETENESS",
+    "description": "Primary keys must never be null or empty",
+    "condition": "transaction_id IS NOT NULL AND LENGTH(TRIM(transaction_id)) > 0",
+    "criticality": "FATAL",
+    "min_pass_rate": 1.0
+  },
+  {
+    "rule_id": "DQ-02",
+    "rule_name": "AMOUNT_POSITIVE",
+    "description": "Financial transaction amount must be strictly greater than zero",
+    "condition": "amount > 0.0 AND amount < 10000000.0",
+    "criticality": "FATAL",
+    "min_pass_rate": 1.0
+  },
+  {
+    "rule_id": "DQ-03",
+    "rule_name": "CURRENCY_ISO_VALID",
+    "description": "Currency code must conform to approved ISO 4217 financial currencies",
+    "condition": "currency IN ('USD', 'EUR', 'GBP', 'CAD', 'JPY', 'SGD', 'CHF')",
+    "criticality": "HIGH",
+    "min_pass_rate": 0.999
+  },
+  {
+    "rule_id": "DQ-04",
+    "rule_name": "VALID_CHANNEL",
+    "description": "Channel must match authorized bank transaction ingress interfaces",
+    "condition": "channel IN ('ONLINE', 'MOBILE', 'ATM', 'POS', 'WIRE', 'BRANCH')",
+    "criticality": "HIGH",
+    "min_pass_rate": 0.99
+  },
+  {
+    "rule_id": "DQ-05",
+    "rule_name": "FUTURE_DATE_REJECTION",
+    "description": "Transaction timestamp cannot be in the future beyond clock skew",
+    "condition": "event_timestamp <= TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 5 MINUTE)",
+    "criticality": "HIGH",
+    "min_pass_rate": 0.999
+  }
+]
+

@@ -1,0 +1,4 @@
+functions-framework>=3.5.0
+google-cloud-pubsub>=2.19.0
+pydantic>=2.5.0
+

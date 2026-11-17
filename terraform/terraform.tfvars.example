@@ -1,0 +1,7 @@
+project_id             = "bank-data-platform-prod"
+region                 = "us-central1"
+zone                   = "us-central1-a"
+environment            = "prod"
+retention_days_bronze  = 365
+retention_days_landing = 30
+

@@ -1,0 +1,12 @@
+# ==============================================================================
+# Terraform Remote State Backend: Google Cloud Storage (GCS)
+# Provides atomic state locking and versioning for multi-user CI/CD pipelines
+# ==============================================================================
+
+terraform {
+  backend "gcs" {
+    bucket = "bank-tf-state-prod"
+    prefix = "terraform/state/data-platform"
+  }
+}
+
