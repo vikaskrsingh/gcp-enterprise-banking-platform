@@ -1,0 +1,19 @@
+{
+  "replicationSlot": "datastream_slot",
+  "publication": "datastream_publication",
+  "includeObjects": {
+    "postgresqlSchemas": [
+      {
+        "schema": "public",
+        "postgresqlTables": [
+          {
+            "table": "accounts"
+          },
+          {
+            "table": "customers"
+          }
+        ]
+      }
+    ]
+  }
+}

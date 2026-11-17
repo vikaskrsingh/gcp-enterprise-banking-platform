@@ -1,0 +1,9 @@
+{
+  "dataFreshness": "0s",
+  "sourceHierarchyDatasets": {
+    "datasetTemplate": {
+      "location": "US",
+      "datasetIdPrefix": "bank_raw_"
+    }
+  }
+}
