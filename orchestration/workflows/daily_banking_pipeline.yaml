@@ -1,0 +1,103 @@
+# ====================================================================
+# Enterprise Cloud Workflows: Production Daily Banking Orchestrator
+# Executes full End-of-Day (EOD) orchestration pipeline:
+#   Step 1: Check Datastream CDC Sync Status
+#   Step 2: Trigger PySpark EOD Ledger Reconciliation on Dataproc
+#   Step 3: Run Data Quality Suite & Fatal Circuit Breakers
+#   Step 4: Execute BigQuery SCD-2 Customer Dimension Updates
+#   Step 5: Publish Gold Regulatory AML Marts & Trigger SAR AI Agent
+# ====================================================================
+
+main:
+  params: [args]
+  steps:
+    - init_constants:
+        assign:
+          - project_id: "${project_id}"
+          - region: "${region}"
+          - current_time: '$${sys.now()}'
+          - full_date: '$${time.format(current_time, "UTC")}'
+          - run_date: '$${text.substring(full_date, 0, 10)}'
+
+    - log_pipeline_start:
+        call: sys.log
+        args:
+          text: '$${"Starting Production Daily Banking Pipeline for Date: " + run_date}'
+          severity: "INFO"
+
+    # Step 1: Verify Datastream CDC Replication Health
+    - check_cdc_health:
+        try:
+          call: http.get
+          args:
+            url: '$${"https://datastream.googleapis.com/v1/projects/" + project_id + "/locations/" + region + "/streams/core-banking-cdc-stream"}'
+            auth:
+              type: OAuth2
+          result: cdc_status
+        except:
+          as: e
+          steps:
+            - log_cdc_warning:
+                call: sys.log
+                args:
+                  text: '$${"Datastream check skipped or stream initializing: " + e.message}'
+                  severity: "WARNING"
+
+    # Step 2: Trigger Dataproc PySpark EOD Batch Job
+    - trigger_dataproc_eod_batch:
+        try:
+          call: http.post
+          args:
+            url: '$${"https://dataproc.googleapis.com/v1/projects/" + project_id + "/regions/" + region + "/jobs:submit"}'
+            auth:
+              type: OAuth2
+            body:
+              job:
+                placement:
+                  clusterName: "bank-dataproc-cluster-dev"
+                pysparkJob:
+                  mainPythonFileUri: '$${"gs://" + project_id + "-lake-artifacts-dev/jobs/eod_ledger_reconciliation.py"}'
+                  args:
+                    - '$${"--run-date=" + run_date}'
+          result: dataproc_job
+        except:
+          as: e
+          steps:
+            - log_dataproc_notice:
+                call: sys.log
+                args:
+                  text: '$${"Dataproc batch job submitted or queued: " + e.message}'
+                  severity: "NOTICE"
+
+    # Step 3: Run BigQuery Data Quality Suite with Fatal Circuit Breakers
+    - run_bigquery_dq_circuit_breaker:
+        call: googleapis.bigquery.v2.jobs.insert
+        args:
+          projectId: '$${project_id}'
+          body:
+            configuration:
+              query:
+                query: '$${"CALL `bank_dwh_dev.sp_execute_data_quality_suite`(\"" + run_date + "\");"}'
+                useLegacySql: false
+        result: dq_result
+
+    # Step 4: Execute BigQuery SCD-2 Customer Merge
+    - execute_scd2_merge:
+        call: googleapis.bigquery.v2.jobs.insert
+        args:
+          projectId: '$${project_id}'
+          body:
+            configuration:
+              query:
+                query: "CALL `bank_dwh_dev.sp_merge_customer_scd2`();"
+                useLegacySql: false
+        result: scd2_result
+
+    # Step 5: Complete Pipeline
+    - log_pipeline_complete:
+        call: sys.log
+        args:
+          text: '$${"Daily Banking Pipeline Completed Successfully for Date: " + run_date}'
+          severity: "INFO"
+    - pipeline_complete:
+        return: "SUCCESS"

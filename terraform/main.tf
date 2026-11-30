@@ -104,3 +104,11 @@ module "dataplex" {
   environment = var.environment
 }
 
+# 11. Workflows & Cloud Scheduler Orchestration Module (Nightly 01:00 AM UTC EOD Trigger)
+module "workflows" {
+  source      = "./modules/workflows"
+  project_id  = var.project_id
+  region      = var.region
+  environment = var.environment
+}
+

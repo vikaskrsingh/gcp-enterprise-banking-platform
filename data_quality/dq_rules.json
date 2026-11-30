@@ -2,16 +2,16 @@
   {
     "rule_id": "DQ-01",
     "rule_name": "PK_COMPLETENESS",
-    "description": "Primary keys must never be null or empty",
+    "description": "Primary transaction keys must never be null or empty",
     "condition": "transaction_id IS NOT NULL AND LENGTH(TRIM(transaction_id)) > 0",
     "criticality": "FATAL",
     "min_pass_rate": 1.0
   },
   {
     "rule_id": "DQ-02",
-    "rule_name": "AMOUNT_POSITIVE",
-    "description": "Financial transaction amount must be strictly greater than zero",
-    "condition": "amount > 0.0 AND amount < 10000000.0",
+    "rule_name": "AMOUNT_RANGE_CHECK",
+    "description": "Financial amounts must be strictly positive and below statutory single-wire ceiling ($10M)",
+    "condition": "amount > 0.0 AND amount <= 10000000.0",
     "criticality": "FATAL",
     "min_pass_rate": 1.0
   },
@@ -19,14 +19,14 @@
     "rule_id": "DQ-03",
     "rule_name": "CURRENCY_ISO_VALID",
     "description": "Currency code must conform to approved ISO 4217 financial currencies",
-    "condition": "currency IN ('USD', 'EUR', 'GBP', 'CAD', 'JPY', 'SGD', 'CHF')",
+    "condition": "currency IN ('USD', 'EUR', 'GBP', 'CAD', 'JPY', 'SGD', 'CHF', 'AUD')",
     "criticality": "HIGH",
     "min_pass_rate": 0.999
   },
   {
     "rule_id": "DQ-04",
     "rule_name": "VALID_CHANNEL",
-    "description": "Channel must match authorized bank transaction ingress interfaces",
+    "description": "Channel must match authorized bank ingress interfaces",
     "condition": "channel IN ('ONLINE', 'MOBILE', 'ATM', 'POS', 'WIRE', 'BRANCH')",
     "criticality": "HIGH",
     "min_pass_rate": 0.99
@@ -34,10 +34,49 @@
   {
     "rule_id": "DQ-05",
     "rule_name": "FUTURE_DATE_REJECTION",
-    "description": "Transaction timestamp cannot be in the future beyond clock skew",
-    "condition": "event_timestamp <= TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 5 MINUTE)",
+    "description": "Transaction timestamp cannot be in the future beyond acceptable 5-minute clock drift",
+    "condition": "transaction_timestamp <= TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 5 MINUTE)",
+    "criticality": "FATAL",
+    "min_pass_rate": 1.0
+  },
+  {
+    "rule_id": "DQ-06",
+    "rule_name": "ACCOUNT_DORMANT_TRANSFER_PROHIBITION",
+    "description": "Transactions originating from FROZEN, DORMANT or CLOSED accounts are strictly illegal",
+    "condition": "account_status = 'ACTIVE'",
+    "criticality": "FATAL",
+    "min_pass_rate": 1.0
+  },
+  {
+    "rule_id": "DQ-07",
+    "rule_name": "STRUCTURING_SMURFING_ANOMALY",
+    "description": "Detects cash deposits just below the FinCEN $10,000 BSA reporting threshold ($9,000 - $9,999.99)",
+    "condition": "NOT (transaction_type = 'DEPOSIT' AND channel = 'ATM' AND amount >= 9000.0 AND amount < 10000.0)",
+    "criticality": "WARNING",
+    "min_pass_rate": 0.98
+  },
+  {
+    "rule_id": "DQ-08",
+    "rule_name": "VELOCITY_BURST_ABUSE",
+    "description": "Flags rapid velocity spikes where single account executes > 5 transactions in 1 minute",
+    "condition": "velocity_1m <= 5",
     "criticality": "HIGH",
-    "min_pass_rate": 0.999
+    "min_pass_rate": 0.995
+  },
+  {
+    "rule_id": "DQ-09",
+    "rule_name": "SANCTIONED_JURISDICTION_BLOCK",
+    "description": "OFAC Sanctions: Prohibits transfers to/from high-risk sanctioned destination country codes",
+    "condition": "location_country NOT IN ('IR', 'KP', 'SY', 'CU')",
+    "criticality": "FATAL",
+    "min_pass_rate": 1.0
+  },
+  {
+    "rule_id": "DQ-10",
+    "rule_name": "MCC_CROSS_BORDER_INCONSISTENCY",
+    "description": "Flags physical in-person POS transactions marked international with impossible velocity",
+    "condition": "NOT (channel = 'POS' AND is_international = TRUE AND speed_kmh > 900)",
+    "criticality": "WARNING",
+    "min_pass_rate": 0.99
   }
 ]
-

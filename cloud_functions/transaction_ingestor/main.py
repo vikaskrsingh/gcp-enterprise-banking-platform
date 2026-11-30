@@ -107,7 +107,13 @@ def ingest_transaction(request):
         if not raw_body:
             return json.dumps({"error": "Empty or malformed JSON body."}), 400, {"Content-Type": "application/json"}
 
-        # System Design: Idempotency Verification
+        # -------------------------------------------------------------
+        # STEP 1: IDEMPOTENCY CHECK (Prevents Charging Customers Twice)
+        # -------------------------------------------------------------
+        # In banking, network jitter causes mobile phones to resend requests.
+        # We inspect the HTTP 'Idempotency-Key' header or the 'transaction_id'.
+        # If seen within the last 1 hour, we return the cached success response
+        # immediately WITHOUT publishing a duplicate message to Pub/Sub!
         idempotency_key = (request.headers.get("Idempotency-Key") if hasattr(request, "headers") and request.headers else None) or raw_body.get("transaction_id")
         now_epoch = datetime.now(timezone.utc).timestamp()
         if idempotency_key and idempotency_key in IDEMPOTENCY_CACHE:
@@ -120,25 +126,41 @@ def ingest_transaction(request):
                     "message": "Duplicate request detected; returned cached idempotent receipt."
                 }), 200, {"Content-Type": "application/json"}
 
-        # Validate with Pydantic
+        # -------------------------------------------------------------
+        # STEP 2: SCHEMA VALIDATION (Pydantic Type & Range Checks)
+        # -------------------------------------------------------------
+        # Guarantees amount > 0, currency is 3 characters (e.g. USD),
+        # and mandatory routing IDs exist before allowing data downstream.
         tx = TransactionPayload(**raw_body)
         tx_data = tx.model_dump()
 
-        # PII Masking & Security Transformations
+        # -------------------------------------------------------------
+        # STEP 3: PII MASKING & REGULATORY SECURITY (PCI-DSS & GDPR)
+        # -------------------------------------------------------------
+        # Sensitive Primary Account Numbers (credit card PANs) must NEVER be
+        # stored in raw text. We mask all but the last 4 digits (e.g. ************1234)
+        # and delete the raw plaintext field from memory forever.
         if tx_data.get("card_number"):
             tx_data["card_number_masked"] = mask_card_number(tx_data["card_number"])
             del tx_data["card_number"]  # Never store raw PAN
 
+        # Anonymize IP address with SHA-256 hash for fraud detection tracking
         if tx_data.get("ip_address"):
             tx_data["ip_hash"] = hash_device_or_ip(tx_data["ip_address"])
 
-        # Timestamp enrichment
+        # -------------------------------------------------------------
+        # STEP 4: AUDIT TIMESTAMP ENRICHMENT
+        # -------------------------------------------------------------
+        # Stamping the exact arrival time in UTC for SLA tracking
         now_utc = datetime.now(timezone.utc).isoformat()
         if not tx_data.get("event_timestamp"):
             tx_data["event_timestamp"] = now_utc
         tx_data["ingestion_timestamp"] = now_utc
 
-        # Publish to Pub/Sub
+        # -------------------------------------------------------------
+        # STEP 5: ASYNCHRONOUS PUBLISHING TO CLOUD PUB/SUB
+        # -------------------------------------------------------------
+        # Serializes payload to binary bytes and publishes to the message bus
         message_bytes = json.dumps(tx_data).encode("utf-8")
         if publisher:
             target_topic = topic_path or f"projects/{PROJECT_ID}/topics/{TOPIC_ID}"
@@ -153,7 +175,9 @@ def ingest_transaction(request):
         else:
             msg_id = f"local-mock-{tx_data['transaction_id']}"
 
-        # Register in Idempotency Cache
+        # -------------------------------------------------------------
+        # STEP 6: REGISTER SUCCESS IN LOCAL IDEMPOTENCY CACHE
+        # -------------------------------------------------------------
         if idempotency_key:
             IDEMPOTENCY_CACHE[idempotency_key] = {
                 "transaction_id": tx_data["transaction_id"],
@@ -180,10 +204,14 @@ def ingest_transaction(request):
         return json.dumps({"status": "REJECTED", "errors": ve.errors()}), 422, {"Content-Type": "application/json"}
 
     except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        print(f"INGESTION EXCEPTION TRACEBACK: {tb}")
         # Unexpected errors to DLQ
         error_payload = {
             "error_type": "INTERNAL_INGESTION_ERROR",
             "message": str(e),
+            "traceback": tb,
             "raw_payload": raw_body if 'raw_body' in locals() else None,
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
@@ -192,4 +220,4 @@ def ingest_transaction(request):
         except Exception:
             pass
 
-        return json.dumps({"status": "ERROR", "message": "Failed to ingest transaction."}), 500, {"Content-Type": "application/json"}
+        return json.dumps({"status": "ERROR", "message": "Failed to ingest transaction.", "detail": str(e)}), 500, {"Content-Type": "application/json"}

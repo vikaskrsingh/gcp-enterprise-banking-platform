@@ -45,7 +45,13 @@ LANDING_BUCKET = os.environ.get("LANDING_BUCKET", "bank-lake-landing-prod")
 
 
 def diagnose_failure(raw_payload: str) -> dict:
-    """Diagnoses the structural failure reason for a rejected message."""
+    """
+    Diagnoses the structural failure reason for a rejected message.
+    Acts as an automated triage nurse for poisoned messages:
+      - Checks if JSON is parseable
+      - Inspects missing mandatory fields (transaction_id, account_id)
+      - Flags negative or zero amounts (financial constraint breach)
+    """
     diagnostics = {
         "received_at": datetime.utcnow().isoformat() + "Z",
         "raw_length_bytes": len(raw_payload),
@@ -55,15 +61,18 @@ def diagnose_failure(raw_payload: str) -> dict:
     }
 
     try:
+        # Step 1: Attempt JSON deserialization
         data = json.loads(raw_payload)
         diagnostics["is_valid_json"] = True
 
+        # Step 2: Check for missing primary business keys
         if not data.get("transaction_id"):
             diagnostics["diagnosed_root_cause"] = "MISSING_PRIMARY_KEY"
             diagnostics["remediation_recommendation"] = "DROP_OR_REGENERATE_UUID"
         elif not data.get("account_id"):
             diagnostics["diagnosed_root_cause"] = "UNASSIGNED_ACCOUNT"
             diagnostics["remediation_recommendation"] = "RETRY_AFTER_ACCOUNT_PROVISIONING"
+        # Step 3: Check for logical financial errors (e.g. Negative amounts)
         elif float(data.get("amount", 0)) <= 0:
             diagnostics["diagnosed_root_cause"] = "NON_POSITIVE_AMOUNT"
             diagnostics["remediation_recommendation"] = "CORRECT_TRANSACTION_SIGN"
@@ -72,6 +81,7 @@ def diagnose_failure(raw_payload: str) -> dict:
             diagnostics["remediation_recommendation"] = "REPLAY_AFTER_PIPELINE_STABILIZATION"
 
     except (json.JSONDecodeError, ValueError) as err:
+        # If payload is corrupted bytes or truncated text, capture the raw parser error
         diagnostics["diagnosed_root_cause"] = f"MALFORMED_JSON_PAYLOAD: {str(err)}"
         diagnostics["remediation_recommendation"] = "INSPECT_UPSTREAM_CLIENT_SERIALIZATION"
 
@@ -79,7 +89,7 @@ def diagnose_failure(raw_payload: str) -> dict:
 
 
 @functions_framework.cloud_event
-def process_dlq_message(cloud_event) -> dict:
+def process_dlq_message(cloud_event, context=None) -> dict:
     """Entry point for Pub/Sub eventarc trigger on transactions DLQ."""
     try:
         # Extract Pub/Sub message data

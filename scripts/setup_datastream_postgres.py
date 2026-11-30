@@ -3,25 +3,39 @@ Direct PostgreSQL Setup for Datastream CDC via pg8000
 No psql or bash required - works natively on Windows
 """
 
+import argparse
+import os
 import sys
+from pathlib import Path
 import pg8000.native
 
-DB_HOST = "35.254.71.98"
-DB_PORT = 5432
-DB_NAME = "core_banking"
-DB_USER = "postgres"
-DB_PASS = "SecurePostgresPassword2026!"
-CDC_USER = "datastream_cdc_user"
+# Add project root to sys.path for config import
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config.platform_config import config as default_config
 
-def setup_postgres():
-    print(f"Connecting to Cloud SQL PostgreSQL at {DB_HOST}:{DB_PORT}/{DB_NAME} as {DB_USER}...")
+def setup_postgres(
+    host: str = None,
+    port: int = None,
+    database: str = None,
+    user: str = None,
+    password: str = None,
+    cdc_user: str = None
+):
+    host = host or default_config.db_host or "127.0.0.1"
+    port = port or default_config.db_port
+    database = database or default_config.db_name
+    user = user or default_config.db_user
+    password = password or default_config.db_pass
+    cdc_user = cdc_user or "datastream_cdc_user"
+
+    print(f"Connecting to Cloud SQL PostgreSQL at {host}:{port}/{database} as {user}...")
     try:
         conn = pg8000.native.Connection(
-            user=DB_USER,
-            password=DB_PASS,
-            host=DB_HOST,
-            port=DB_PORT,
-            database=DB_NAME,
+            user=user,
+            password=password,
+            host=host,
+            port=port,
+            database=database,
             timeout=15
         )
         print("Connected successfully!")
@@ -85,16 +99,16 @@ def setup_postgres():
             print(f"Database already contains {count} customers. Skipping seed.")
 
         # 3. Grant Datastream CDC user privileges
-        print("\n[3/5] Granting replication & select privileges to datastream_cdc_user & postgres...")
+        print(f"\n[3/5] Granting replication & select privileges to {cdc_user} & {user}...")
         try:
-            conn.run("ALTER USER postgres WITH REPLICATION;")
+            conn.run(f"ALTER USER {user} WITH REPLICATION;")
         except Exception as e:
-            print(f"Note on postgres replication: {e}")
-        conn.run(f"ALTER USER {CDC_USER} WITH REPLICATION;")
-        conn.run(f"GRANT CONNECT ON DATABASE {DB_NAME} TO {CDC_USER};")
-        conn.run(f"GRANT USAGE ON SCHEMA public TO {CDC_USER};")
-        conn.run(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {CDC_USER};")
-        conn.run(f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {CDC_USER};")
+            print(f"Note on {user} replication: {e}")
+        conn.run(f"ALTER USER {cdc_user} WITH REPLICATION;")
+        conn.run(f"GRANT CONNECT ON DATABASE {database} TO {cdc_user};")
+        conn.run(f"GRANT USAGE ON SCHEMA public TO {cdc_user};")
+        conn.run(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {cdc_user};")
+        conn.run(f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {cdc_user};")
         print("Privileges granted.")
 
         # 4. Publication for CDC
@@ -106,12 +120,13 @@ def setup_postgres():
 
         # 5. Replication Slot (Connect as datastream_cdc_user which has REPLICATION role)
         print("\n[5/5] Creating logical replication slot 'datastream_slot'...")
+        cdc_password = os.environ.get("CDC_PASSWORD", password)
         cdc_conn = pg8000.native.Connection(
-            user=CDC_USER,
-            password="SecureDatastreamPassword2026!",
-            host=DB_HOST,
-            port=DB_PORT,
-            database=DB_NAME,
+            user=cdc_user,
+            password=cdc_password,
+            host=host,
+            port=port,
+            database=database,
             timeout=15
         )
         try:
@@ -134,5 +149,21 @@ def setup_postgres():
         conn.close()
 
 if __name__ == "__main__":
-    success = setup_postgres()
+    parser = argparse.ArgumentParser(description="Bootstrap PostgreSQL CDC for Datastream")
+    parser.add_argument("--host", default=None, help="PostgreSQL host IP/hostname")
+    parser.add_argument("--port", type=int, default=None, help="PostgreSQL port")
+    parser.add_argument("--database", default=None, help="Database name")
+    parser.add_argument("--user", default=None, help="Admin user")
+    parser.add_argument("--password", default=None, help="Admin password")
+    parser.add_argument("--cdc_user", default=None, help="Datastream CDC replication user")
+    args = parser.parse_args()
+
+    success = setup_postgres(
+        host=args.host,
+        port=args.port,
+        database=args.database,
+        user=args.user,
+        password=args.password,
+        cdc_user=args.cdc_user
+    )
     sys.exit(0 if success else 1)

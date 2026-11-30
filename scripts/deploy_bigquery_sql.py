@@ -2,32 +2,40 @@
 Deploy BigQuery SQL Scripts to GCP Project with Environment-Aware Dataset Names
 """
 
+import argparse
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-PROJECT_ID = "uplifted-logic-425918-a7"
-ENVIRONMENT = "dev"
-SQL_DIR = Path(r"c:\Users\vikas\gcp-project\bigquery\sql")
+# Add project root to sys.path for config import
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config.platform_config import config as default_config
 
-def deploy_sql():
+SQL_DIR = Path(__file__).resolve().parent.parent / "bigquery" / "sql"
+
+def deploy_sql(project_id: str = None, environment: str = None):
+    project_id = project_id or default_config.project_id
+    environment = environment or default_config.environment
     sql_files = sorted(SQL_DIR.glob("*.sql"))
     if not sql_files:
         print("No SQL files found in", SQL_DIR)
         return False
 
-    print(f"Found {len(sql_files)} SQL files to deploy to {PROJECT_ID} (env: {ENVIRONMENT})...")
+    print(f"Found {len(sql_files)} SQL files to deploy to {project_id} (env: {environment})...")
 
     # Mapping of base dataset name to environment-suffixed name
     replacements = [
-        (r"`bank_raw\b", f"`bank_raw_{ENVIRONMENT}"),
-        (r"`bank_dwh\b", f"`bank_dwh_{ENVIRONMENT}"),
-        (r"`bank_marts\b", f"`bank_marts_{ENVIRONMENT}"),
-        (r"\bbank_raw\.", f"bank_raw_{ENVIRONMENT}."),
-        (r"\bbank_dwh\.", f"bank_dwh_{ENVIRONMENT}."),
-        (r"\bbank_marts\.", f"bank_marts_{ENVIRONMENT}."),
+        (r"`bank_raw\b", f"`bank_raw_{environment}"),
+        (r"`bank_dwh\b", f"`bank_dwh_{environment}"),
+        (r"`bank_marts\b", f"`bank_marts_{environment}"),
+        (r"\bbank_raw\.", f"bank_raw_{environment}."),
+        (r"\bbank_dwh\.", f"bank_dwh_{environment}."),
+        (r"\bbank_marts\.", f"bank_marts_{environment}."),
+        (r"\$\{PROJECT_ID\}-lake-silver", f"{project_id}-lake-silver-{environment}"),
+        (r"\$\{PROJECT_ID\}", project_id),
+        (r"us-central1\.biglake-gcs-connection", "us.biglake-gcs-connection"),
     ]
 
     for sql_file in sql_files:
@@ -46,7 +54,7 @@ def deploy_sql():
         try:
             cmd = [
                 "bq", "query",
-                f"--project_id={PROJECT_ID}",
+                f"--project_id={project_id}",
                 "--nouse_legacy_sql",
             ]
             
@@ -66,4 +74,10 @@ def deploy_sql():
     print("\n=== BigQuery DDL Execution Complete ===")
 
 if __name__ == "__main__":
-    deploy_sql()
+    parser = argparse.ArgumentParser(description="Deploy BigQuery migrations")
+    parser.add_argument("--project_id", default=None, help="Target GCP Project ID")
+    parser.add_argument("--environment", default=None, help="Target environment (dev, prod)")
+    args = parser.parse_args()
+
+    success = deploy_sql(project_id=args.project_id, environment=args.environment)
+    sys.exit(0 if success else 1)

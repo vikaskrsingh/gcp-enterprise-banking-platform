@@ -1,61 +1,176 @@
-project:
-  name: "enterprise-banking-intelligence"
-  id: "bank-data-platform-prod"
-  region: "us-central1"
-  zone: "us-central1-a"
-  environment: "production"
+# ==============================================================================
+# Enterprise Banking Data Platform - Multi-Environment Configuration
+# Supports: dev, staging, prod
+# Active environment is selected via:
+#   1. CLI argument: --env <dev|staging|prod>
+#   2. Environment variable: export GCP_ENV=<dev|staging|prod>
+#   3. Active project inference (e.g. project name ending in -dev, -staging, -prod)
+# ==============================================================================
 
-storage:
-  landing_bucket: "bank-lake-landing-prod"
-  bronze_bucket: "bank-lake-bronze-prod"
-  silver_bucket: "bank-lake-silver-prod"
-  gold_bucket: "bank-lake-gold-prod"
-  artifacts_bucket: "bank-lake-artifacts-prod"
+default_environment: "dev"
 
-pubsub:
-  transactions_topic: "bank-transactions-raw"
-  transactions_sub: "bank-transactions-raw-sub"
-  fraud_alerts_topic: "bank-fraud-alerts"
-  fraud_alerts_sub: "bank-fraud-alerts-sub"
-  dlq_topic: "bank-transactions-dlq"
-  dlq_sub: "bank-transactions-dlq-sub"
+environments:
+  # ----------------------------------------------------------------------------
+  # DEV: Cost-optimized for local/sandbox development & automated CI testing
+  # ----------------------------------------------------------------------------
+  dev:
+    project:
+      id: "bank-data-platform-dev"
+      name: "enterprise-banking-dev"
+      region: "us-central1"
+      zone: "us-central1-a"
 
-bigquery:
-  raw_dataset: "bank_raw"
-  dwh_dataset: "bank_dwh"
-  marts_dataset: "bank_marts"
-  location: "US"
+    storage:
+      landing_bucket: "{project_id}-lake-landing-dev"
+      bronze_bucket: "{project_id}-lake-bronze-dev"
+      silver_bucket: "{project_id}-lake-silver-dev"
+      gold_bucket: "{project_id}-lake-gold-dev"
+      artifacts_bucket: "{project_id}-lake-artifacts-dev"
 
-dataproc:
-  cluster_name: "bank-ephemeral-dataproc-cluster"
-  master_machine_type: "n2-standard-4"
-  worker_machine_type: "n2-standard-4"
-  num_workers: 3
-  image_version: "2.1-debian11"
+    pubsub:
+      transactions_topic: "bank-transactions-raw-dev"
+      transactions_sub: "bank-transactions-raw-dev-sub"
+      fraud_alerts_topic: "bank-fraud-alerts-dev"
+      fraud_alerts_sub: "bank-fraud-alerts-dev-sub"
+      dlq_topic: "bank-transactions-dlq-dev"
+      dlq_sub: "bank-transactions-dlq-dev-sub"
 
-dataflow:
-  job_name: "streaming-fraud-detector"
-  temp_location: "gs://bank-lake-artifacts-prod/dataflow/temp"
-  staging_location: "gs://bank-lake-artifacts-prod/dataflow/staging"
-  runner: "DataflowRunner"
-  max_num_workers: 10
+    bigquery:
+      raw_dataset: "bank_raw_dev"
+      dwh_dataset: "bank_dwh_dev"
+      marts_dataset: "bank_marts_dev"
+      location: "US"
 
-vertex_ai:
-  model_name: "banking-fraud-classifier"
-  endpoint_name: "banking-fraud-realtime-endpoint"
-  gemini_model: "gemini-1.5-pro"
+    cloud_sql:
+      instance_name: "bank-oltp-postgres-dev"
+      tier: "db-f1-micro"
+      database_name: "core_banking"
+      database_version: "POSTGRES_15"
+      deletion_protection: false
 
-cloud_sql:
-  instance_name: "bank-oltp-postgres-prod"
-  database_version: "POSTGRES_15"
-  database_name: "core_banking"
-  tier: "db-custom-2-7680"
+    dataproc:
+      cluster_name: "bank-dataproc-dev"
+      master_machine_type: "e2-standard-2"
+      worker_machine_type: "e2-standard-2"
+      num_workers: 2
+      use_spot_vms: true
 
-datastream:
-  stream_id: "banking-cdc-stream-prod"
-  source_connection_profile: "postgres-source-prod"
-  destination_connection_profile: "bigquery-dest-prod"
-  publication: "datastream_publication"
-  replication_slot: "datastream_slot"
-  destination_dataset_prefix: "bank_raw_"
+    dataflow:
+      job_name: "streaming-fraud-detector-dev"
+      max_num_workers: 2
+      machine_type: "e2-medium"
 
+    functions:
+      min_instances: 0
+      max_instances: 5
+      memory: "256MiB"
+
+  # ----------------------------------------------------------------------------
+  # STAGING: Production-mirror for UAT, stress testing & release sign-off
+  # ----------------------------------------------------------------------------
+  staging:
+    project:
+      id: "bank-data-platform-staging"
+      name: "enterprise-banking-staging"
+      region: "us-central1"
+      zone: "us-central1-b"
+
+    storage:
+      landing_bucket: "{project_id}-lake-landing-staging"
+      bronze_bucket: "{project_id}-lake-bronze-staging"
+      silver_bucket: "{project_id}-lake-silver-staging"
+      gold_bucket: "{project_id}-lake-gold-staging"
+      artifacts_bucket: "{project_id}-lake-artifacts-staging"
+
+    pubsub:
+      transactions_topic: "bank-transactions-raw-staging"
+      transactions_sub: "bank-transactions-raw-staging-sub"
+      fraud_alerts_topic: "bank-fraud-alerts-staging"
+      fraud_alerts_sub: "bank-fraud-alerts-staging-sub"
+      dlq_topic: "bank-transactions-dlq-staging"
+      dlq_sub: "bank-transactions-dlq-staging-sub"
+
+    bigquery:
+      raw_dataset: "bank_raw_staging"
+      dwh_dataset: "bank_dwh_staging"
+      marts_dataset: "bank_marts_staging"
+      location: "US"
+
+    cloud_sql:
+      instance_name: "bank-oltp-postgres-staging"
+      tier: "db-custom-2-7680"
+      database_name: "core_banking"
+      database_version: "POSTGRES_15"
+      deletion_protection: false
+
+    dataproc:
+      cluster_name: "bank-dataproc-staging"
+      master_machine_type: "n2-standard-4"
+      worker_machine_type: "n2-standard-4"
+      num_workers: 3
+      use_spot_vms: true
+
+    dataflow:
+      job_name: "streaming-fraud-detector-staging"
+      max_num_workers: 10
+      machine_type: "n2-standard-2"
+
+    functions:
+      min_instances: 1
+      max_instances: 30
+      memory: "512MiB"
+
+  # ----------------------------------------------------------------------------
+  # PROD: High-availability, multi-zone, SLA-guaranteed production
+  # ----------------------------------------------------------------------------
+  prod:
+    project:
+      id: "bank-data-platform-prod"
+      name: "enterprise-banking-prod"
+      region: "us-central1"
+      zone: "us-central1-a"
+
+    storage:
+      landing_bucket: "{project_id}-lake-landing-prod"
+      bronze_bucket: "{project_id}-lake-bronze-prod"
+      silver_bucket: "{project_id}-lake-silver-prod"
+      gold_bucket: "{project_id}-lake-gold-prod"
+      artifacts_bucket: "{project_id}-lake-artifacts-prod"
+
+    pubsub:
+      transactions_topic: "bank-transactions-raw-prod"
+      transactions_sub: "bank-transactions-raw-prod-sub"
+      fraud_alerts_topic: "bank-fraud-alerts-prod"
+      fraud_alerts_sub: "bank-fraud-alerts-prod-sub"
+      dlq_topic: "bank-transactions-dlq-prod"
+      dlq_sub: "bank-transactions-dlq-prod-sub"
+
+    bigquery:
+      raw_dataset: "bank_raw_prod"
+      dwh_dataset: "bank_dwh_prod"
+      marts_dataset: "bank_marts_prod"
+      location: "US"
+
+    cloud_sql:
+      instance_name: "bank-oltp-postgres-prod"
+      tier: "db-custom-4-15360"
+      database_name: "core_banking"
+      database_version: "POSTGRES_15"
+      deletion_protection: true
+
+    dataproc:
+      cluster_name: "bank-dataproc-prod"
+      master_machine_type: "n2-standard-8"
+      worker_machine_type: "n2-standard-8"
+      num_workers: 6
+      use_spot_vms: false
+
+    dataflow:
+      job_name: "streaming-fraud-detector-prod"
+      max_num_workers: 50
+      machine_type: "n2-standard-4"
+
+    functions:
+      min_instances: 2
+      max_instances: 100
+      memory: "512MiB"

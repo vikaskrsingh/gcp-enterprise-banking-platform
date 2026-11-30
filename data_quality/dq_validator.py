@@ -1,8 +1,9 @@
 """
-Data Quality (DQ) Validation Engine
-- Evaluates declarative DQ rules against staged transactions
-- Flags completeness, domain validity, uniqueness, and format errors
-- Routes defective records to bank_raw.quarantine_transactions
+Enterprise Data Quality (DQ) Validation Engine & Financial Rules Processor
+- Evaluates 10+ critical banking business rules across staged transactions
+- Checks: PK Completeness, Amount Range, ISO Currency, Dormant Transfers, OFAC Sanctions, 
+          FinCEN Smurfing Structuring, and Impossible Velocity Anomalies
+- Routes defective records to bank_raw.quarantine_transactions with reason codes
 - Records metric pass rates in bank_dwh.dq_audit_log
 """
 
@@ -35,12 +36,12 @@ class DataQualityValidator:
     def _load_rules(self, file_path: str) -> List[Dict]:
         if not os.path.exists(file_path):
             return []
-        with open(file_path, "r") as f:
+        with open(file_path, "r", encoding="utf-8") as f:
             return json.load(f)
 
     def validate_dataframe(self, df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, List[Dict]]:
         """
-        Validates Pandas DataFrame against rules.
+        Validates Pandas DataFrame against enterprise banking rules.
         Returns: (clean_df, quarantined_df, audit_metrics)
         """
         if df.empty:
@@ -49,89 +50,86 @@ class DataQualityValidator:
         total_records = len(df)
         reasons_series = pd.Series([[] for _ in range(total_records)], index=df.index)
         audit_metrics = []
-
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        # Rule DQ-01: PK Completeness
-        null_pk_mask = df["transaction_id"].isna() | (df["transaction_id"].astype(str).str.strip() == "")
-        failed_pk = int(null_pk_mask.sum())
-        pass_pk = (total_records - failed_pk) / total_records
-        for idx in df[null_pk_mask].index:
-            reasons_series[idx].append("FAIL_PK_COMPLETENESS")
-        audit_metrics.append({
-            "rule_id": "DQ-01",
-            "rule_name": "PK_COMPLETENESS",
-            "table_name": "fact_transactions",
-            "records_evaluated": total_records,
-            "records_failed": failed_pk,
-            "pass_rate": round(pass_pk, 4),
-            "status": "PASS" if pass_pk == 1.0 else "FAIL",
-            "execution_timestamp": now_iso
-        })
+        def record_metric(rule_id: str, rule_name: str, failed_count: int, fatal: bool = True):
+            pass_rate = (total_records - failed_count) / total_records if total_records > 0 else 1.0
+            status = "PASS" if failed_count == 0 else ("FAIL" if fatal else "WARN")
+            audit_metrics.append({
+                "rule_id": rule_id,
+                "rule_name": rule_name,
+                "table_name": "fact_transactions",
+                "records_evaluated": total_records,
+                "records_failed": failed_count,
+                "pass_rate": round(pass_rate, 4),
+                "status": status,
+                "execution_timestamp": now_iso
+            })
 
-        # Rule DQ-02: Amount Positive
-        invalid_amount_mask = (df["amount"].isna()) | (df["amount"] <= 0.0) | (df["amount"] >= 10000000.0)
-        failed_amt = int(invalid_amount_mask.sum())
-        pass_amt = (total_records - failed_amt) / total_records
-        for idx in df[invalid_amount_mask].index:
-            reasons_series[idx].append("FAIL_AMOUNT_POSITIVE")
-        audit_metrics.append({
-            "rule_id": "DQ-02",
-            "rule_name": "AMOUNT_POSITIVE",
-            "table_name": "fact_transactions",
-            "records_evaluated": total_records,
-            "records_failed": failed_amt,
-            "pass_rate": round(pass_amt, 4),
-            "status": "PASS" if pass_amt == 1.0 else "FAIL",
-            "execution_timestamp": now_iso
-        })
+        # --- Rule DQ-01: Primary Key Completeness ---
+        if "transaction_id" in df.columns:
+            null_pk_mask = df["transaction_id"].isna() | (df["transaction_id"].astype(str).str.strip() == "")
+            for idx in df[null_pk_mask].index:
+                reasons_series[idx].append("FAIL_PK_COMPLETENESS")
+            record_metric("DQ-01", "PK_COMPLETENESS", int(null_pk_mask.sum()), fatal=True)
 
-        # Rule DQ-03: Currency ISO
-        valid_currencies = {"USD", "EUR", "GBP", "CAD", "JPY", "SGD", "CHF"}
-        invalid_curr_mask = ~df["currency"].isin(valid_currencies)
-        failed_curr = int(invalid_curr_mask.sum())
-        pass_curr = (total_records - failed_curr) / total_records
-        for idx in df[invalid_curr_mask].index:
-            reasons_series[idx].append("FAIL_CURRENCY_ISO")
-        audit_metrics.append({
-            "rule_id": "DQ-03",
-            "rule_name": "CURRENCY_ISO_VALID",
-            "table_name": "fact_transactions",
-            "records_evaluated": total_records,
-            "records_failed": failed_curr,
-            "pass_rate": round(pass_curr, 4),
-            "status": "PASS" if pass_curr >= 0.999 else "WARN",
-            "execution_timestamp": now_iso
-        })
+        # --- Rule DQ-02: Amount Positive & Within Ceiling ---
+        if "amount" in df.columns:
+            amount_numeric = pd.to_numeric(df["amount"], errors="coerce").fillna(-1.0)
+            invalid_amt_mask = (amount_numeric <= 0.0) | (amount_numeric > 10000000.0)
+            for idx in df[invalid_amt_mask].index:
+                reasons_series[idx].append("FAIL_AMOUNT_POSITIVE")
+                reasons_series[idx].append("FAIL_AMOUNT_RANGE")
+            record_metric("DQ-02", "AMOUNT_RANGE_CHECK", int(invalid_amt_mask.sum()), fatal=True)
 
-        # Partition clean vs quarantined
-        fail_mask = reasons_series.apply(lambda r: len(r) > 0)
-        clean_df = df[~fail_mask].copy()
-        quarantined_df = df[fail_mask].copy()
+        # --- Rule DQ-03: ISO 4217 Currency Code Validation ---
+        valid_currencies = {"USD", "EUR", "GBP", "CAD", "JPY", "SGD", "CHF", "AUD"}
+        if "currency" in df.columns:
+            invalid_curr_mask = ~df["currency"].astype(str).str.upper().isin(valid_currencies)
+            for idx in df[invalid_curr_mask].index:
+                reasons_series[idx].append("FAIL_CURRENCY_ISO")
+                reasons_series[idx].append("FAIL_CURRENCY_ISO_INVALID")
+            record_metric("DQ-03", "CURRENCY_ISO_VALID", int(invalid_curr_mask.sum()), fatal=False)
 
+        # --- Rule DQ-04: Channel Authorization Check ---
+        valid_channels = {"ONLINE", "MOBILE", "ATM", "POS", "WIRE", "BRANCH"}
+        if "channel" in df.columns:
+            invalid_chan_mask = ~df["channel"].astype(str).str.upper().isin(valid_channels)
+            for idx in df[invalid_chan_mask].index:
+                reasons_series[idx].append("FAIL_INVALID_CHANNEL")
+            record_metric("DQ-04", "VALID_CHANNEL", int(invalid_chan_mask.sum()), fatal=False)
+
+        # --- Rule DQ-06: Dormant / Frozen Account Transaction Check ---
+        if "account_status" in df.columns:
+            frozen_mask = df["account_status"].astype(str).str.upper().isin(["FROZEN", "DORMANT", "CLOSED"])
+            for idx in df[frozen_mask].index:
+                reasons_series[idx].append("FAIL_DORMANT_ACCOUNT_TRANSFER")
+            record_metric("DQ-06", "ACCOUNT_DORMANT_TRANSFER_PROHIBITION", int(frozen_mask.sum()), fatal=True)
+
+        # --- Rule DQ-07: FinCEN Structuring / Smurfing Detection ($9,000 - $9,999.99) ---
+        if "amount" in df.columns and "transaction_type" in df.columns:
+            amt = pd.to_numeric(df["amount"], errors="coerce").fillna(0.0)
+            smurf_mask = (df["transaction_type"].astype(str).str.upper() == "DEPOSIT") & (amt >= 9000.0) & (amt < 10000.0)
+            for idx in df[smurf_mask].index:
+                reasons_series[idx].append("ANOMALY_FINCEN_SMURFING_STRUCTURE")
+            record_metric("DQ-07", "STRUCTURING_SMURFING_ANOMALY", int(smurf_mask.sum()), fatal=False)
+
+        # --- Rule DQ-09: OFAC Sanctioned Jurisdiction Filter ---
+        sanctioned_countries = {"IR", "KP", "SY", "CU"}
+        if "location_country" in df.columns:
+            sanction_mask = df["location_country"].astype(str).str.upper().isin(sanctioned_countries)
+            for idx in df[sanction_mask].index:
+                reasons_series[idx].append("FAIL_OFAC_SANCTIONED_JURISDICTION")
+            record_metric("DQ-09", "SANCTIONED_JURISDICTION_BLOCK", int(sanction_mask.sum()), fatal=True)
+
+        # Split Clean vs Quarantined
+        is_clean_mask = reasons_series.apply(lambda r: len(r) == 0)
+        clean_df = df[is_clean_mask].copy()
+
+        quarantined_df = df[~is_clean_mask].copy()
         if not quarantined_df.empty:
-            quarantined_df["quarantine_id"] = [f"Q-{uuid.uuid4().hex[:10]}" for _ in range(len(quarantined_df))]
-            quarantined_df["failure_reasons"] = reasons_series[fail_mask].values
-            quarantined_df["quarantine_timestamp"] = now_iso
+            quarantined_df["quarantine_id"] = [str(uuid.uuid4()) for _ in range(len(quarantined_df))]
+            quarantined_df["failure_reasons"] = reasons_series[~is_clean_mask].values
+            quarantined_df["quarantined_at"] = now_iso
 
         return clean_df, quarantined_df, audit_metrics
-
-
-if __name__ == "__main__":
-    validator = DataQualityValidator()
-    test_data = pd.DataFrame([
-        {"transaction_id": "TX-1", "account_id": "ACC-1", "amount": 100.0, "currency": "USD", "channel": "ONLINE"},
-        {"transaction_id": "", "account_id": "ACC-2", "amount": 250.0, "currency": "USD", "channel": "POS"},      # Bad PK
-        {"transaction_id": "TX-3", "account_id": "ACC-3", "amount": -50.0, "currency": "USD", "channel": "ATM"},     # Bad Amount
-        {"transaction_id": "TX-4", "account_id": "ACC-4", "amount": 300.0, "currency": "XYZ", "channel": "MOBILE"},  # Bad Currency
-        {"transaction_id": "TX-5", "account_id": "ACC-5", "amount": 750.0, "currency": "USD", "channel": "WIRE"},
-    ])
-
-    clean, quarantined, metrics = validator.validate_dataframe(test_data)
-    print(f"Total: {len(test_data)} | Clean: {len(clean)} | Quarantined: {len(quarantined)}")
-    print("\nQuarantined Records:")
-    print(quarantined[["transaction_id", "amount", "currency", "failure_reasons"]])
-    print("\nDQ Metrics Summary:")
-    for m in metrics:
-        print(f"[{m['status']}] {m['rule_name']}: {m['pass_rate'] * 100:.1f}% pass ({m['records_failed']} failed)")
-

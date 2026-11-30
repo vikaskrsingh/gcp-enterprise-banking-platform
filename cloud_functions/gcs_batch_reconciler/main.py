@@ -51,8 +51,8 @@ else:
 
 def parse_control_file_content(content_str: str) -> dict:
     """
-    Parses key=value or JSON formatted control file.
-    Example:
+    Parses key=value or JSON formatted control file (.ctl).
+    The Control File is the legal shipping manifest from the mainframe:
       FILE_NAME=transactions_20261117.csv.gz
       RECORD_COUNT=1500
       COMPRESSED_MD5=d41d8cd98f00b204e9800998ecf8427e
@@ -60,9 +60,11 @@ def parse_control_file_content(content_str: str) -> dict:
       TIMESTAMP=2026-11-17T01:00:00Z
     """
     content_str = content_str.strip()
+    # Support modern JSON manifests
     if content_str.startswith("{"):
         return json.loads(content_str)
 
+    # Parse legacy mainframe key=value formats
     metadata = {}
     for line in content_str.splitlines():
         line = line.strip()
@@ -75,14 +77,19 @@ def parse_control_file_content(content_str: str) -> dict:
 
 
 def calculate_md5_bytes(data_bytes: bytes) -> str:
-    """Computes hex MD5 checksum of bytes."""
+    """
+    Computes cryptographic hex MD5 checksum of raw bytes.
+    Used to mathematically guarantee that not a single bit was corrupted
+    or altered in transit across the network.
+    """
     return hashlib.md5(data_bytes).hexdigest()
 
 
 def decompress_and_count_rows(gz_bytes: bytes) -> tuple[int, bytes]:
     """
-    Decompresses gzip payload, counts valid CSV data records (excluding header),
+    Decompresses gzip payload in-memory, counts actual CSV data records (excluding header),
     and returns (row_count, decompressed_bytes).
+    Protects against 'Truncated Zip' attacks or partial uploads.
     """
     with gzip.GzipFile(fileobj=BytesIO(gz_bytes), mode="rb") as gz:
         decompressed_data = gz.read()
@@ -126,11 +133,17 @@ def validate_archive_against_control(control_meta: dict, archive_bytes: bytes) -
 
 
 @functions_framework.cloud_event
-def process_landing_file(cloud_event):
+def process_landing_file(event_or_data, context=None):
     """Eventarc GCS Object finalize handler for landing bucket."""
-    data = cloud_event.data
-    bucket_name = data["bucket"]
-    file_name = data["name"]
+    if hasattr(event_or_data, "data"):
+        data = event_or_data.data
+    elif isinstance(event_or_data, dict):
+        data = event_or_data
+    else:
+        data = getattr(event_or_data, "data", {})
+
+    bucket_name = data.get("bucket", "") if isinstance(data, dict) else getattr(data, "bucket", "")
+    file_name = data.get("name", "") if isinstance(data, dict) else getattr(data, "name", "")
 
     print(f"Triggered by landing file: gs://{bucket_name}/{file_name}")
 
